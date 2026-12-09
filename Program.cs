@@ -3,11 +3,12 @@ using System.Text.Json;
 try
 {
     if (args.Length != 1) throw new ArgumentException("Pass one JSON input file");
-    using var data = JsonDocument.Parse(File.ReadAllText(args[0]));
-    Console.WriteLine(JsonSerializer.Serialize(Analyze(data.RootElement)));
+    // Each circuit group contributes both an object and a child array.
+    using var data = JsonDocument.Parse(File.ReadAllText(args[0]), new JsonDocumentOptions { MaxDepth = 96 });
+    Console.WriteLine(JsonSerializer.Serialize(Analyze(data.RootElement), new JsonSerializerOptions { MaxDepth = 96 }));
     return 0;
 }
-catch (Exception error) when (error is IOException or JsonException or FormatException
+catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or FormatException
                                or ArgumentException or InvalidOperationException
                                or KeyNotFoundException or OverflowException)
 {
@@ -17,6 +18,7 @@ catch (Exception error) when (error is IOException or JsonException or FormatExc
 
 static object Analyze(JsonElement input)
 {
+    bool includePower = input.TryGetProperty("includePower", out var power) && power.GetBoolean();
     static Circuit ParseNetwork(JsonElement element, int depth)
     {
         if (depth > 32) throw new ArgumentException("Maximum nesting depth is 32");
@@ -37,17 +39,22 @@ static object Analyze(JsonElement input)
         if (!double.IsFinite(total) || total <= 0) throw new ArgumentException("Equivalent resistance exceeded numerical range");
         return new Circuit(properties[0].Name, total, children);
     }
-    static object Rows(Circuit circuit, double volts)
+    object Rows(Circuit circuit, double volts)
     {
         double amps = volts / circuit.Ohms;
         if (!double.IsFinite(amps)) throw new ArgumentException("Current exceeded numerical range");
-        return new { kind = circuit.Kind, ohms = circuit.Ohms, volts, amps,
-                     children = circuit.Children.Select(child => Rows(child, circuit.Kind == "series" ? amps * child.Ohms : volts)).ToArray() };
+        var children = circuit.Children
+            .Select(child => Rows(child, circuit.Kind == "series" ? amps * child.Ohms : volts)).ToArray();
+        if (includePower) return new { kind = circuit.Kind, ohms = circuit.Ohms, volts, amps, watts = volts * amps, children };
+        return new { kind = circuit.Kind, ohms = circuit.Ohms, volts, amps, children };
     }
     Circuit network = ParseNetwork(input.GetProperty("network"), 0);
     double supply = input.GetProperty("volts").GetDouble();
     if (!double.IsFinite(supply) || Math.Abs(supply) > 1e6) throw new ArgumentException("Use a finite voltage within ±1e6");
-    return new { equivalentOhms = network.Ohms, amps = supply / network.Ohms, branches = Rows(network, supply) };
+    double amps = supply / network.Ohms;
+    object branches = Rows(network, supply);
+    if (includePower) return new { equivalentOhms = network.Ohms, amps, watts = supply * amps, branches };
+    return new { equivalentOhms = network.Ohms, amps, branches };
 }
 
 record Circuit(string Kind, double Ohms, Circuit[] Children);

@@ -17,6 +17,8 @@ Replace `sample.json` with a JSON file following the same structure. The app pri
 
 A network is a positive resistance in ohms, or an object with one nonempty series or parallel array of child networks. Supply the applied voltage. The model assumes ideal fixed resistances.
 
+Set optional `includePower` to `true` for the total `watts` and power dissipated in each group and resistor.
+
 ## Verify
 
-Run `python check.py` with Python 3.11 or newer after the build step when applicable. The check verifies the bundled scenario and confirms that an invalid input returns an error.
+Run `python check.py` with Python 3.11 or newer after the build step when applicable. The check verifies the bundled scenario and covers valid and invalid inputs and the optional report fields.
